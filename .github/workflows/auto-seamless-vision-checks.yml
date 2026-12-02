@@ -10,6 +10,8 @@ on:
       - app/js/seam-validation.js
       - app/js/etsy-multipart.js
       - tests/auto-seamless-joins-browser.mjs
+      - tests/auto-seamless-crop-blend.test.mjs
+      - tests/auto-seamless-crop-blend-browser.mjs
       - tests/auto-seamless-multipart-browser.mjs
       - tests/auto-seamless-uploader-compat.mjs
       - tests/seam-validation.test.cjs
@@ -28,6 +30,8 @@ on:
       - app/js/seam-validation.js
       - app/js/etsy-multipart.js
       - tests/auto-seamless-joins-browser.mjs
+      - tests/auto-seamless-crop-blend.test.mjs
+      - tests/auto-seamless-crop-blend-browser.mjs
       - tests/auto-seamless-multipart-browser.mjs
       - tests/auto-seamless-uploader-compat.mjs
       - tests/seam-validation.test.cjs
@@ -65,7 +69,7 @@ jobs:
           node --check app/js/editor.js
           node --check app/js/seam-validation.js
           node --check app/js/etsy-multipart.js
-          node --test tests/auto-seamless-listing.test.mjs tests/auto-seamless-commercial-kit.test.mjs tests/auto-seamless-zip-compression.test.mjs tests/seam-validation.test.cjs
+          node --test tests/auto-seamless-listing.test.mjs tests/auto-seamless-commercial-kit.test.mjs tests/auto-seamless-zip-compression.test.mjs tests/seam-validation.test.cjs tests/auto-seamless-crop-blend.test.mjs
       - name: Serve static application
         run: |
           python3 -m http.server 4185 --bind 127.0.0.1 >/tmp/auto-seamless-test-http.log 2>&1 &
@@ -75,6 +79,8 @@ jobs:
           done
           cat /tmp/auto-seamless-test-http.log
           exit 1
+      - name: Crop-contained blend and actual native / 5000px PNG exports
+        run: node tests/auto-seamless-crop-blend-browser.mjs
       - name: "Android-sized browser: upload, AI metadata, copy, failure, retry"
         run: node tests/auto-seamless-vision-browser.mjs
       - name: Actual 5000px and original-preserving commercial downloads
@@ -109,3 +115,4 @@ jobs:
           name: auto-seamless-vision-mobile-check
           path: auto-seamless-ai-metadata-mobile.png
           if-no-files-found: ignore
+

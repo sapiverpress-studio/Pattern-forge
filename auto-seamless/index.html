@@ -46,7 +46,7 @@ button,.btn{font:700 14px system-ui;border:0;border-radius:10px;padding:12px 14p
   <div class="row"><label for="coverage">Minimum design retained</label><output id="coverageValue">50%</output></div>
   <input type="range" id="coverage" min="40" max="80" value="50" step="5"><p class="hint">Default protects larger motifs and cable shapes. Move right to retain more of the original artwork; a larger crop may need extra edge repair.</p>
   <div class="row"><label for="blend">Edge blend</label><output id="blendValue">5%</output></div>
-  <input type="range" id="blend" min="1" max="16" value="5" step="1"><p class="hint">Small blends protect crisp stitch detail. Increase only if you see a line or a double stitch where tiles meet.</p>
+  <input type="range" id="blend" min="1" max="16" value="5" step="1"><p class="hint">Blending stays inside the selected design area. Small blends protect detail; increase only if you see a join.</p>
   <div class="row"><label for="density">Repeats across 5000px export</label><output id="densityValue">6</output></div>
   <input type="range" id="density" min="2" max="15" value="6" step="1"><p class="hint">Height automatically adjusts to keep the pattern's original proportions.</p>
   </div>
@@ -62,7 +62,7 @@ button,.btn{font:700 14px system-ui;border:0;border-radius:10px;padding:12px 14p
    <label class="hint" style="display:block;margin:10px 0"><input type="checkbox" id="showSeamGuides" checked> Show suspected joins on this preview only</label>
    <div class="canvaswrap checker"><canvas id="preview" width="900" height="900" aria-label="Three by three repeated preview"></canvas></div>
  </div>
- <div class="panel"><div class="preview-head"><h2>Chosen crop from the original</h2><p>Outline shows the larger motif crop; inspect it before exporting</p></div><div class="canvaswrap mini"><canvas id="sourcePreview" width="400" height="400" aria-label="Source image with detected crop"></canvas></div></div>
+  <div class="panel"><div class="preview-head"><h2>Chosen crop from the original</h2><p>Only artwork inside this outline is used. Inspect the repeat before exporting.</p></div><div class="canvaswrap mini"><canvas id="sourcePreview" width="400" height="400" aria-label="Source image with detected crop"></canvas></div></div>
 </section>
 </div>
 <section class="panel" id="commercial-kit-panel" aria-label="Commercial seller kit export">
@@ -123,7 +123,7 @@ button,.btn{font:700 14px system-ui;border:0;border-radius:10px;padding:12px 14p
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const state={source:null,originalFile:null,originalBytes:null,backgroundPair:null,fileName:'pattern',tile:null,crop:null,seamReport:null,match:0,busy:false,mode:'auto'};
+const state={source:null,originalFile:null,originalBytes:null,backgroundPair:null,fileName:'pattern',tile:null,crop:null,seamReport:null,blendWarnings:null,match:0,busy:false,mode:'auto'};
 const sourceCanvas=document.createElement('canvas');
 const tileCanvas=document.createElement('canvas');
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -285,10 +285,8 @@ async function autoDetect(){
  const source=state.source;
  let w=clamp(Math.round(px.best.k*source.w/a.w),32,source.w-2),h=clamp(Math.round(py.best.k*source.h/a.h),32,source.h-2);
  let x=Math.round(chooseOrigin(a,'x',px.best.k)*source.w/a.w),y=Math.round(chooseOrigin(a,'y',py.best.k)*source.h/a.h);
- const bx=Math.max(2,Math.ceil(w*Number($('blend').value)/100));
- const by=Math.max(2,Math.ceil(h*Number($('blend').value)/100));
- x=clamp(x,Math.min(bx,source.w-w),source.w-w);
- y=clamp(y,Math.min(by,source.h-h),source.h-h);
+  x=clamp(x,0,source.w-w);
+  y=clamp(y,0,source.h-h);
  const mean=(px.best.score+py.best.score)/2;
  const relative=(px.best.score/Math.max(1,px.typical)+py.best.score/Math.max(1,py.typical))/2;
  state.match=mean;state.crop={x,y,w,h};
@@ -304,41 +302,70 @@ function buildTile(){
  if(!state.crop||!state.source)return;
  const {w,h}=state.crop,s=state.source,buf=s.pixels;
  const blendPercent=Number($('blend').value)/100;
- // Leave real source pixels before the top and left cut for a continuous wrap.
- let x=clamp(state.crop.x,0,s.w-w),y=clamp(state.crop.y,0,s.h-h);
- const bx=Math.min(Math.max(2,Math.round(w*blendPercent)),x);
- const by=Math.min(Math.max(2,Math.round(h*blendPercent)),y);
+ const x=clamp(state.crop.x,0,s.w-w),y=clamp(state.crop.y,0,s.h-h);
+ const bx=Math.min(Math.max(2,Math.round(w*blendPercent)),Math.floor(w/2));
+ const by=Math.min(Math.max(2,Math.round(h*blendPercent)),Math.floor(h/2));
  tileCanvas.width=w;tileCanvas.height=h;
  const cx=tileCanvas.getContext('2d',{willReadFrequently:true});
  const out=cx.createImageData(w,h),pixels=out.data;
+ // Copy the selected rectangle first. No later step reads the source image.
  for(let row=0;row<h;row++){
-  let ty=by>0&&row>=h-by?smooth((row-(h-by))/(by-1||1)):0;
-  const yA=y+row, yB=y+row-h;
-  for(let col=0;col<w;col++){
-   let tx=bx>0&&col>=w-bx?smooth((col-(w-bx))/(bx-1||1)):0;
-   const xA=x+col,xB=x+col-w;
-   const a=((yA*s.w+xA)<<2),b=((yA*s.w+(tx?xB:xA))<<2);
-   const c=(( (ty?yB:yA)*s.w+xA)<<2),d=(((ty?yB:yA)*s.w+(tx?xB:xA))<<2);
-   const dest=((row*w+col)<<2);
-   const u00=(1-tx)*(1-ty),u10=tx*(1-ty),u01=(1-tx)*ty,u11=tx*ty;
-   for(let ch=0;ch<4;ch++)pixels[dest+ch]=Math.round(buf[a+ch]*u00+buf[b+ch]*u10+buf[c+ch]*u01+buf[d+ch]*u11);
-  }
+  const start=((y+row)*s.w+x)*4;
+  pixels.set(buf.subarray(start,start+w*4),row*w*4);
  }
- // Match outermost pixels exactly; crossfade retains the original interior detail.
- for(let row=0;row<h;row++)for(let ch=0;ch<4;ch++)pixels[((row*w+w-1)<<2)+ch]=pixels[(row*w<<2)+ch];
- for(let col=0;col<w;col++)for(let ch=0;ch<4;ch++)pixels[(((h-1)*w+col)<<2)+ch]=pixels[(col<<2)+ch];
+ const sample=(at,ch)=>ch===3?pixels[at+3]:pixels[at+ch]*pixels[at+3]/255;
+ const difference=(a,b)=>{
+  let delta=0;for(let ch=0;ch<4;ch++)delta=Math.max(delta,Math.abs(sample(a,ch)-sample(b,ch)));
+  return delta;
+ };
+ function repairLine(start,stride,length,band){
+  const end=start+(length-1)*stride;
+  const delta=Array.from({length:4},(_,ch)=>sample(start,ch)-sample(end,ch));
+  if(delta.every(value=>value===0))return true;
+  // A sparse motif against plain background must not become a stretched edge.
+  // Compare mismatch with typical local variation, excluding isolated sharp cuts.
+  const variation=[],context=Math.min(8,Math.floor((length-1)/2));
+  for(let i=0;i<context;i++){
+   variation.push(difference(start+i*stride,start+(i+1)*stride));
+   variation.push(difference(end-i*stride,end-(i+1)*stride));
+  }
+  variation.sort((a,b)=>a-b);
+  const typical=variation[Math.floor(variation.length/2)]||0;
+  if(Math.max(...delta.map(Math.abs))>Math.max(4,3*typical))return false;
+  // Correct only a compatible boundary difference. Preserve the local texture;
+  // never crossfade entire motif strips or use RGB hidden by zero alpha.
+  for(let i=length-band;i<length;i++){
+   const at=start+i*stride,t=smooth((i-(length-band))/(band-1||1));
+   if(!t)continue;
+   const originalAlpha=pixels[at+3],alpha=clamp(originalAlpha+t*delta[3],0,255);
+   for(let ch=0;ch<3;ch++){
+    const colour=pixels[at+ch]*originalAlpha/255+t*delta[ch];
+    pixels[at+ch]=alpha?Math.round(clamp(colour,0,alpha)*255/alpha):0;
+   }
+   pixels[at+3]=Math.round(alpha);
+  }
+  pixels.set(pixels.subarray(start,start+4),end);
+  return true;
+ }
+ const skipped={rows:0,columns:0};
+ for(let row=0;row<h;row++)if(!repairLine(row*w*4,4,w,bx))skipped.rows++;
+ for(let col=0;col<w;col++)if(!repairLine(col*4,w*4,h,by))skipped.columns++;
+ state.blendWarnings=skipped;
  cx.putImageData(out,0,0);
  state.tile={w,h};checkTileJoins();paintPreview();paintSource();
  $('downloadTile').disabled=false;$('download5000').disabled=false;window.dispatchEvent(new Event('sapiver:tile-ready'));
 }
 function checkTileJoins(){
  try{
-  const result=window.PatternForgeSeams.inspectImage(tileCanvas);state.seamReport=result;
+  const result=window.PatternForgeSeams.inspectImage(tileCanvas);
+  const protectedEdges=state.mode==='auto'&&state.blendWarnings&&(state.blendWarnings.rows||state.blendWarnings.columns);
+  if(protectedEdges){result.pass=false;result.protectedEdges={...state.blendWarnings};}
+  state.seamReport=result;
   const places=[['horizontal',result.interior.horizontal],['vertical',result.interior.vertical]]
    .filter(([,lines])=>lines.length).map(([axis,lines])=>axis+' at '+lines.map(l=>l.position+' px').join(', ')).join('; ');
   const edgeFlag=result.leftRight.suspicious||result.topBottom.suspicious;
-  const text=result.pass?'No strong join flags found. Check the motifs and the full repeat visually before sale.':
-   'Review required: '+(places?'possible joins inside the artwork — '+places+'. ':'')+(edgeFlag?'Possible outer-edge breaks. ':'')+'Orange guides mark suspected joins only; intentional straight shapes can also trigger a flag.';
+  const text=(protectedEdges?'Some edge details were left unchanged to avoid smearing them. Inspect the repeat carefully. ':'')+(result.pass?'No strong join flags found. Check the motifs and the full repeat visually before sale.':
+   'Review required: '+(places?'possible joins inside the artwork — '+places+'. ':'')+(edgeFlag?'Possible outer-edge breaks. ':'')+'Orange guides mark suspected joins only; intentional straight shapes can also trigger a flag.');
   $('seamCheck').textContent=text;$('seamCheck').className='status'+(result.pass?'':' warn');
   if(!result.pass){$('scoreFact').textContent='Inspect joins';setStatus((state.mode==='ready'?'Full original retained. No detection, crop, blending or reconstruction applied. ':'')+'Possible broken joins detected. Review the marked preview before exporting.','warn');}
   else if(state.mode==='ready')$('scoreFact').textContent='No join flags';
@@ -450,3 +477,4 @@ setMode(savedMode);
 <script src="/auto-seamless/commercial-kit.js?v=20261119-background-pair"></script>
 </body>
 </html>
+
