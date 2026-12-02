@@ -118,12 +118,13 @@ button,.btn{font:700 14px system-ui;border:0;border-radius:10px;padding:12px 14p
 </section>
 </main>
 <script src="/app/js/seam-validation.js"></script>
+<script src="/auto-seamless/repeat-repair.js"></script>
 <script src="/app/js/etsy-multipart.js"></script>
 <script src="/auto-seamless/background-pair.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const state={source:null,originalFile:null,originalBytes:null,backgroundPair:null,fileName:'pattern',tile:null,crop:null,seamReport:null,blendWarnings:null,match:0,busy:false,mode:'auto'};
+const state={source:null,originalFile:null,originalBytes:null,backgroundPair:null,fileName:'pattern',tile:null,crop:null,seamReport:null,blendWarnings:null,repair:null,repairReport:null,match:0,busy:false,mode:'auto'};
 const sourceCanvas=document.createElement('canvas');
 const tileCanvas=document.createElement('canvas');
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -263,6 +264,7 @@ async function setMode(mode){
 }
 function useOriginal(){
  if(!state.source||!state.originalFile||!state.originalBytes)return;
+ state.repair=null;state.repairReport=null;state.blendWarnings=null;
  const {w,h}=state.source;
  tileCanvas.width=w;tileCanvas.height=h;
  const ctx=tileCanvas.getContext('2d');if(!ctx)throw Error('Image preview unavailable');
@@ -287,19 +289,51 @@ async function autoDetect(){
  let x=Math.round(chooseOrigin(a,'x',px.best.k)*source.w/a.w),y=Math.round(chooseOrigin(a,'y',py.best.k)*source.h/a.h);
   x=clamp(x,0,source.w-w);
   y=clamp(y,0,source.h-h);
+ const motifCanvas=document.createElement('canvas');motifCanvas.width=a.w;motifCanvas.height=a.h;
+ const motifContext=motifCanvas.getContext('2d',{willReadFrequently:true});motifContext.imageSmoothingEnabled=false;motifContext.drawImage(sourceCanvas,0,0,a.w,a.h);
+ const motifPlan=window.PatternForgeRepeatRepair.analyzeMotifs({w:a.w,h:a.h,buf:motifContext.getImageData(0,0,a.w,a.h).data},source.w,source.h,{x,y,w,h});
+ state.repair=motifPlan?{kind:'motifs',plan:motifPlan}:{kind:'texture',core:{x,y,w,h}};
  const mean=(px.best.score+py.best.score)/2;
  const relative=(px.best.score/Math.max(1,px.typical)+py.best.score/Math.max(1,py.typical))/2;
- state.match=mean;state.crop={x,y,w,h};
+ state.match=mean;state.crop=motifPlan?{...motifPlan.crop}:{x,y,w,h};
  $('facts').hidden=false;$('sizeFact').textContent=`${w} × ${h}`;
  const grade=mean<10&&relative<.45?'Excellent':mean<20&&relative<.7?'Strong':mean<38&&relative<.9?'Possible':'Weak';
  $('scoreFact').textContent=grade;
  if(grade==='Weak')setStatus('No clean full-motif repeat found. The larger crop preserves your design, but a visible join may remain. Inspect the 3 × 3 preview.','warn');
  else if(grade==='Possible')setStatus('A larger candidate repeat was found. Check the 3 × 3 preview for cable or motif alignment before exporting.','warn');
  else setStatus('Larger repeating motif detected. Inspect the 3 × 3 preview before using the export.','good');
- await buildTile();busy(false);window.dispatchEvent(new Event('sapiver:tile-ready'));
+ await buildTile();
+ if(state.tile)$('sizeFact').textContent=`${state.tile.w} × ${state.tile.h}`;
+ if(state.seamReport?.pass&&state.repairReport){
+  $('scoreFact').textContent=state.repairReport.kind==='motifs'?'Whole motifs':'Edges matched';
+  setStatus(state.repairReport.kind==='motifs'?'Complete motifs retained; cut-off edge fragments removed. Inspect the full repeat before exporting.':'Repeating texture prepared with blended edges. Inspect the full repeat before exporting.','good');
+ }
+ busy(false);window.dispatchEvent(new Event('sapiver:tile-ready'));
 }
 function buildTile(){
  if(!state.crop||!state.source)return;
+ const engine=window.PatternForgeRepeatRepair,repair=state.repair;
+ let prepared=null;
+ if(engine&&repair?.kind==='motifs'&&['x','y','w','h'].every(key=>state.crop[key]===repair.plan.crop[key])){
+  prepared=engine.renderMotifs(state.source,repair.plan,Number($('blend').value)/100);
+  state.repairReport={kind:'motifs',retained:repair.plan.kept,removedFragments:repair.plan.removed,failed:prepared.failed};
+ }else if(engine&&repair?.kind==='texture'){
+  const core=repair.core,s=state.source,percent=Number($('blend').value)/100;
+  const wantX=Math.max(2,Math.round(core.w*percent)),wantY=Math.max(2,Math.round(core.h*percent));
+  const x=clamp(core.x,Math.min(wantX,s.w-core.w),s.w-core.w),y=clamp(core.y,Math.min(wantY,s.h-core.h),s.h-core.h);
+  const bx=Math.min(wantX,x),by=Math.min(wantY,y);
+  state.crop={x:x-bx,y:y-by,w:core.w+bx,h:core.h+by};
+  prepared=engine.renderTexture(s,state.crop,{x:bx,y:by});state.repairReport={kind:'texture'};
+ }
+ if(prepared){
+  tileCanvas.width=prepared.w;tileCanvas.height=prepared.h;
+  const ctx=tileCanvas.getContext('2d',{willReadFrequently:true}),image=ctx.createImageData(prepared.w,prepared.h);
+  image.data.set(prepared.pixels);ctx.putImageData(image,0,0);
+  state.tile={w:prepared.w,h:prepared.h};state.blendWarnings=prepared.failed?{rows:prepared.failed,columns:0}:null;
+  checkTileJoins();paintPreview();paintSource();
+  $('downloadTile').disabled=false;$('download5000').disabled=false;window.dispatchEvent(new Event('sapiver:tile-ready'));return;
+ }
+ state.repairReport=null;
  const {w,h}=state.crop,s=state.source,buf=s.pixels;
  const blendPercent=Number($('blend').value)/100;
  const x=clamp(state.crop.x,0,s.w-w),y=clamp(state.crop.y,0,s.h-h);
