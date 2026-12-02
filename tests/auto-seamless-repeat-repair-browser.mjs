@@ -1,7 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
 const browser=await chromium.launch({executablePath:process.env.PF_CHROME||undefined,headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -38,8 +37,18 @@ try{
   assert.equal(report.out.brown,report.source.brown,'The complete secondary motif must survive');
   assert.equal(report.out.fragment,0,'The partial neighbouring motif must not appear anywhere in the repeat');
   const wait=page.waitForEvent('download');await page.locator('#downloadTile').click();const file=await(await wait).path();
-  const check=spawnSync('python3',['-c',"from PIL import Image\nimport sys\nim=Image.open(sys.argv[1]).convert('RGBA');w,h=im.size\nassert (w,h)==(int(sys.argv[2]),int(sys.argv[3]))\np=im.load()\nassert all(p[0,y]==p[w-1,y] for y in range(h))\nassert all(p[x,0]==p[x,h-1] for x in range(w))\nassert not any(r==160 and g==20 and b==150 and a for r,g,b,a in im.getdata())\nprint('PASS downloaded complete-motif tile: whole artwork, no cut fragment, exact matching edges')",file,String(report.w),String(report.h)],{encoding:'utf8'});
-  assert.equal(check.status,0,check.stderr||check.stdout);console.log(check.stdout.trim());
+  const decoded=await page.evaluate(async base64=>{
+   const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0)),bmp=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+   const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const ctx=c.getContext('2d');ctx.drawImage(bmp,0,0);bmp.close();
+   const p=ctx.getImageData(0,0,c.width,c.height).data,pixel=(x,y)=>Array.from(p.subarray((y*c.width+x)*4,(y*c.width+x+1)*4));
+   let matching=true,fragments=0;
+   for(let y=0;y<c.height;y++)if(JSON.stringify(pixel(0,y))!==JSON.stringify(pixel(c.width-1,y)))matching=false;
+   for(let x=0;x<c.width;x++)if(JSON.stringify(pixel(x,0))!==JSON.stringify(pixel(x,c.height-1)))matching=false;
+   for(let i=0;i<p.length;i+=4)if(p[i]===160&&p[i+1]===20&&p[i+2]===150&&p[i+3])fragments++;
+   return {w:c.width,h:c.height,matching,fragments};
+  },readFileSync(file).toString('base64'));
+  assert.deepEqual(decoded,{w:report.w,h:report.h,matching:true,fragments:0});
+  console.log('PASS downloaded complete-motif tile: whole artwork, no cut fragment, exact matching edges');
  }
  const fabric=Buffer.from(await page.evaluate(()=>{
   const c=document.createElement('canvas');c.width=c.height=512;const ctx=c.getContext('2d'),im=ctx.createImageData(512,512);
