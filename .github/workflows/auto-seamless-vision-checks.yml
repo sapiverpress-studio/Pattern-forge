@@ -12,6 +12,8 @@ on:
       - tests/auto-seamless-joins-browser.mjs
       - tests/auto-seamless-crop-blend.test.mjs
       - tests/auto-seamless-crop-blend-browser.mjs
+      - tests/auto-seamless-repeat-repair.test.cjs
+      - tests/auto-seamless-repeat-repair-browser.mjs
       - tests/auto-seamless-multipart-browser.mjs
       - tests/auto-seamless-uploader-compat.mjs
       - tests/seam-validation.test.cjs
@@ -32,6 +34,8 @@ on:
       - tests/auto-seamless-joins-browser.mjs
       - tests/auto-seamless-crop-blend.test.mjs
       - tests/auto-seamless-crop-blend-browser.mjs
+      - tests/auto-seamless-repeat-repair.test.cjs
+      - tests/auto-seamless-repeat-repair-browser.mjs
       - tests/auto-seamless-multipart-browser.mjs
       - tests/auto-seamless-uploader-compat.mjs
       - tests/seam-validation.test.cjs
@@ -66,10 +70,11 @@ jobs:
           node --check auto-seamless/metadata.js
           node --check auto-seamless/commercial-kit.js
           node --check auto-seamless/background-pair.js
+          node --check auto-seamless/repeat-repair.js
           node --check app/js/editor.js
           node --check app/js/seam-validation.js
           node --check app/js/etsy-multipart.js
-          node --test tests/auto-seamless-listing.test.mjs tests/auto-seamless-commercial-kit.test.mjs tests/auto-seamless-zip-compression.test.mjs tests/seam-validation.test.cjs tests/auto-seamless-crop-blend.test.mjs
+          node --test tests/auto-seamless-listing.test.mjs tests/auto-seamless-commercial-kit.test.mjs tests/auto-seamless-zip-compression.test.mjs tests/seam-validation.test.cjs tests/auto-seamless-crop-blend.test.mjs tests/auto-seamless-repeat-repair.test.cjs
       - name: Serve static application
         run: |
           python3 -m http.server 4185 --bind 127.0.0.1 >/tmp/auto-seamless-test-http.log 2>&1 &
@@ -81,6 +86,8 @@ jobs:
           exit 1
       - name: Crop-contained blend and actual native / 5000px PNG exports
         run: node tests/auto-seamless-crop-blend-browser.mjs
+      - name: Complete motifs and restored continuous-texture repair
+        run: node tests/auto-seamless-repeat-repair-browser.mjs
       - name: "Android-sized browser: upload, AI metadata, copy, failure, retry"
         run: node tests/auto-seamless-vision-browser.mjs
       - name: Actual 5000px and original-preserving commercial downloads

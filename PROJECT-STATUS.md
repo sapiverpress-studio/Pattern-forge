@@ -1,3 +1,19 @@
+## CORRECTIVE REPAIR / LOCAL VERIFICATION — 2 December 2026: Complete motifs and real texture blending
+- Jim rejected the published PR58 result: removing the smear while leaving broken joins unrepaired did not deliver a usable seamless pattern. The previous "live verified" entry records a narrow pixel check, not acceptance of the complete pattern. This follow-up continues the same approved repair; no additional production publication has occurred yet.
+- Active branch: `fix/auto-seamless-complete-motifs-20261202`, based on independently checked main `30d14feaad6f38d4b19f4f8a8878f120a08a7a27` / tree `b409fbea9ecdec6e948744ceb3b7d08ea30b7ae1`. Production remains READY `6b0fc4a7bf3aa6d8eafe4b85` at `c5d46261e31a3dc4743fa6e8bc094e14289e3f47`.
+- New deterministic whole-motif path identifies complete connected artwork against plain or transparent backgrounds, shifts/grows the crop to retain whole motifs, and continues the local background across cut fragments from neighbouring repeats. Retained motif pixels and the source remain unchanged. Reconstructed background edges are matched on both axes.
+- Continuous/dense textures retain the proven overlapping crossfade, now operating on an isolated sampling rectangle that is entirely shown by the green outline, with premultiplied alpha. The normal Make Seamless path no longer uses the PR58 leave-it-unrepaired guard as its repair method. Already Seamless remains byte-preserving.
+- Local verification: 41 Node tests passed, including eight new semantic motif/texture checks. The actual owl working copy passes at1536px and1254px inputs: two complete motifs retained, four partial neighbour components removed, zero failed seams or internal/outer join flags, every protected motif pixel unchanged. The entire3x3 repeats were inspected visually; the clipped branches and grey smear are absent. Owner artwork and diagnostic previews remain local, not committed.
+- Added automatic browser regressions count complete foreground objects, require partial fragment colours to disappear, decode actual native PNGs, require both axes to match, cover opaque/alpha backgrounds, texture repair at1/5/16%, complete source sampling outlines and original preservation. Full CI is pending; no passing browser claim is made locally because Chromium is absent.
+
+| Feature | Source | Publication state |
+| --- | --- | --- |
+| Complete-motif repair and bounded texture blend | `auto-seamless/repeat-repair.js`, `auto-seamless/index.html` | Corrective branch under verification; production still PR58 |
+
+- Next: run all existing/new CI and download checks on the isolated branch with Netlify skipped; inspect the actual owl repeat through the full app before corrective publication under Jim's existing repair approval. Preserve existing metadata, packaging, uploader contracts, access settings and saved projects.
+
+---
+
 ## LIVE VERIFIED — 2 December 2026: General outside-crop smear repair
 - Jim explicitly approved production publication. PR [#58](https://github.com/sapiverpress-studio/Pattern-forge/pull/58) squash-merged as `c5d46261e31a3dc4743fa6e8bc094e14289e3f47`. The release tree `df0f6a9fb46ce0541c92cf07ba8d8441ee7003cc` exactly matches reviewed head `91c50fcd19c1aff1e8065e13911c92a25adf61f8`.
 - Netlify production deploy `6b0fc4a7bf3aa6d8eafe4b85` is READY, published `2026-12-02T07:11:48.249Z`, error null, commit exactly matching the approved release. One existing Git-connected production build was used. Password protection and existing functions remain in place.

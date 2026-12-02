@@ -31,7 +31,7 @@ try{
   await page.locator('#upload').setInputFiles({name:`crop-${kind}.png`,mimeType:'image/png',buffer:original});
   await page.waitForFunction(()=>!state.busy&&!!state.tile);
   const expected=await page.evaluate(()=>{
-   state.crop={x:32,y:32,w:96,h:80};document.querySelector('#blend').value='16';buildTile();
+   state.repair=null;state.crop={x:32,y:32,w:96,h:80};document.querySelector('#blend').value='16';buildTile();
    return Array.from(tileCanvas.getContext('2d').getImageData(0,0,96,80).data);
   });
   const afterOutsideChange=await page.evaluate(()=>{
