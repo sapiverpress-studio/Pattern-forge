@@ -403,8 +403,14 @@
     big=render(5000);
     files.push({name:stem+'-5000px-300dpi-repeat.png',data:await getBytes(taggedDPI(await getBytes(await toBlob(big,'image/png'))))});
     files.push({name:stem+'-5000px-repeat.jpg',...await jpegCompanion(big)});
+    // Resize the completed master exactly once; do not round repeat boundaries again.
+    small=document.createElement('canvas');small.width=small.height=2500;
+    const smallerContext=small.getContext('2d');
+    if(!smallerContext)throw Error('Smaller-image rendering unavailable');
+    smallerContext.imageSmoothingEnabled=true;
+    smallerContext.imageSmoothingQuality='high';
+    smallerContext.drawImage(big,0,0,2500,2500);
     big.width=big.height=0;big=null;
-    small=render(2500);
     files.push({name:stem+'-2500px-300dpi-repeat.png',data:await getBytes(taggedDPI(await getBytes(await toBlob(small,'image/png'))))});
     small.width=small.height=0;small=null;
     files.push({name:stem+'-seamless-tile-300dpi.png',data:await getBytes(taggedDPI(await getBytes(await toBlob(tileCanvas,'image/png'))))});
@@ -555,7 +561,7 @@
     'Ready-made master conversion: '+(state.mode!=='ready'?'not applicable — generated repeat images':converted?'YES — replacement delivery formats disclosed to buyers':'NO — original files preserved'),
     '5000px PNG delivery: '+(multipart?'complete original PNG restored from '+multipart.parts.length+' numbered ZIP parts; SHA-256 verified':'complete PNG supplied directly when generated'),
     'JPG companion: '+(state.mode==='ready'?'original format retained or approved conversion disclosed':'5000x5000 lossy JPEG, encoder quality '+files.find(f=>f.jpegQuality)?.jpegQuality+'; the complete PNG is unchanged'),
-    'Ready-made second size: '+(state.mode==='ready'?(smallerAlternative?'smaller WebP (lossy, approved)':'smaller PNG (lossless)'):'standard 2500px PNG'),
+    'Ready-made second size: '+(state.mode==='ready'?(smallerAlternative?'smaller WebP (lossy, approved)':'smaller PNG (lossless)'):'2500px PNG downscaled directly from the finished 5000px master'),
     'Two distinct ready-made image sizes: '+(state.mode==='ready'?'required and validated':'not applicable'),
     'Background variants: '+(paired?'transparent original and '+listing.product.backgroundColours.length+' solid colour(s): '+listing.product.backgroundColours.join(', ')+(listing.product.backgroundColours.length===1?'; four images required':'; '+accepted.length+' images required'):'single image background'),
     ...seamReports.map(r=>'['+(r.pass?'PASS':'WARN')+'] Native seam check: '+r.name+' — '+r.detail),
