@@ -43,8 +43,8 @@ button,.btn{font:700 14px system-ui;border:0;border-radius:10px;padding:12px 14p
  <div class="panel">
   <h2 id="edgeHeading">2. Finish the edges</h2>
   <div id="edgeControls">
-  <div class="row"><label for="coverage">Minimum design retained</label><output id="coverageValue">50%</output></div>
-  <input type="range" id="coverage" min="40" max="80" value="50" step="5"><p class="hint">Default protects larger motifs and cable shapes. Move right to retain more of the original artwork; a larger crop may need extra edge repair.</p>
+  <div class="row"><label for="coverage">Preferred design retained</label><output id="coverageValue">50%</output></div>
+  <input type="range" id="coverage" min="40" max="80" value="50" step="5"><p class="hint">Regular isolated motifs use the best compatible repeat, even if it is smaller than this preference. Dense textures and irregular artwork retain the existing crop controls.</p>
   <div class="row"><label for="blend">Edge blend</label><output id="blendValue">5%</output></div>
   <input type="range" id="blend" min="1" max="16" value="5" step="1"><p class="hint">Blending stays inside the selected design area. Small blends protect detail; increase only if you see a join.</p>
   <div class="row"><label for="density">Repeats across 5000px export</label><output id="densityValue">6</output></div>
@@ -119,6 +119,7 @@ button,.btn{font:700 14px system-ui;border:0;border-radius:10px;padding:12px 14p
 </main>
 <script src="/app/js/seam-validation.js"></script>
 <script src="/auto-seamless/repeat-repair.js"></script>
+<script src="/auto-seamless/region-selector.js?v=20261203"></script>
 <script src="/app/js/etsy-multipart.js"></script>
 <script src="/auto-seamless/background-pair.js"></script>
 <script>
@@ -283,15 +284,35 @@ async function autoDetect(){
  if(!state.source.pixels)state.source.pixels=sourceCanvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,state.source.w,state.source.h).data;
  busy(true);setStatus('Looking for a complete repeating motif, not individual stitches…');await nextFrame();
  const a=analysisImage(),minCoverage=Number($('coverage').value)/100;
+ const motifCanvas=document.createElement('canvas');motifCanvas.width=a.w;motifCanvas.height=a.h;
+ const motifContext=motifCanvas.getContext('2d',{willReadFrequently:true});motifContext.imageSmoothingEnabled=false;motifContext.drawImage(sourceCanvas,0,0,a.w,a.h);
+ const motifImage={w:a.w,h:a.h,buf:motifContext.getImageData(0,0,a.w,a.h).data};
+ const region=window.PatternForgeRegion.select(motifImage,state.source,minCoverage);
+ if(region.kind==='matched'){
+  state.crop=region.crop;state.repair={kind:'region',crop:region.crop};state.match=region.score;
+  $('facts').hidden=false;$('sizeFact').textContent=region.crop.w+' × '+region.crop.h;
+  $('scoreFact').textContent='Complete repeat';
+  setStatus('Compatible motif phase found. Native crop edges contain background only; no motifs are blended or erased.','good');
+  buildTile();
+  busy(false);window.dispatchEvent(new Event('sapiver:tile-ready'));return;
+ }
+ if(region.kind==='no-match'){
+  state.tile=null;state.crop=null;state.repair=null;state.repairReport=null;state.seamReport=null;state.blendWarnings=null;
+  tileCanvas.width=tileCanvas.height=1;emptyPreview();
+  const cv=$('sourcePreview');cv.width=400;cv.height=Math.round(400*state.source.h/state.source.w);cv.getContext('2d').drawImage(sourceCanvas,0,0,cv.width,cv.height);
+  $('facts').hidden=false;$('sizeFact').textContent='—';$('scoreFact').textContent='No compatible crop';
+  $('seamCheck').textContent='No complete repeat with compatible motif spacing and clear native edges was found. The previous preview has been cleared. No tile or seller kit is available from this crop.';$('seamCheck').className='status warn';
+  $('commercialReviewConfirmed').checked=false;
+  setStatus('No reliable motif region found. No artwork was altered. Try a different source.','warn');
+  busy(false);window.dispatchEvent(new Event('sapiver:tile-ready'));return;
+ }
  const px=detectAxis(a,'x',minCoverage),py=detectAxis(a,'y',minCoverage);
  const source=state.source;
  let w=clamp(Math.round(px.best.k*source.w/a.w),32,source.w-2),h=clamp(Math.round(py.best.k*source.h/a.h),32,source.h-2);
  let x=Math.round(chooseOrigin(a,'x',px.best.k)*source.w/a.w),y=Math.round(chooseOrigin(a,'y',py.best.k)*source.h/a.h);
   x=clamp(x,0,source.w-w);
   y=clamp(y,0,source.h-h);
- const motifCanvas=document.createElement('canvas');motifCanvas.width=a.w;motifCanvas.height=a.h;
- const motifContext=motifCanvas.getContext('2d',{willReadFrequently:true});motifContext.imageSmoothingEnabled=false;motifContext.drawImage(sourceCanvas,0,0,a.w,a.h);
- const motifPlan=window.PatternForgeRepeatRepair.analyzeMotifs({w:a.w,h:a.h,buf:motifContext.getImageData(0,0,a.w,a.h).data},source.w,source.h,{x,y,w,h});
+ const motifPlan=window.PatternForgeRepeatRepair.analyzeMotifs(motifImage,source.w,source.h,{x,y,w,h});
  state.repair=motifPlan?{kind:'motifs',plan:motifPlan}:{kind:'texture',core:{x,y,w,h}};
  const mean=(px.best.score+py.best.score)/2;
  const relative=(px.best.score/Math.max(1,px.typical)+py.best.score/Math.max(1,py.typical))/2;
@@ -314,7 +335,9 @@ function buildTile(){
  if(!state.crop||!state.source)return;
  const engine=window.PatternForgeRepeatRepair,repair=state.repair;
  let prepared=null;
- if(engine&&repair?.kind==='motifs'&&['x','y','w','h'].every(key=>state.crop[key]===repair.plan.crop[key])){
+ if(repair?.kind==='region'){
+  prepared=window.PatternForgeRegion.render(state.source,repair.crop);state.repairReport={kind:'region'};
+ }else if(engine&&repair?.kind==='motifs'&&['x','y','w','h'].every(key=>state.crop[key]===repair.plan.crop[key])){
   prepared=engine.renderMotifs(state.source,repair.plan,Number($('blend').value)/100);
   state.repairReport={kind:'motifs',retained:repair.plan.kept,removedFragments:repair.plan.removed,failed:prepared.failed};
  }else if(engine&&repair?.kind==='texture'){
