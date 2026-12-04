@@ -123,6 +123,42 @@ with zipfile.ZipFile(sys.argv[1]) as envelope:
  assert.equal(errors.length,0,errors.join('\n'));
  console.log(test.stdout.trim());
  console.log('PASS: actual 5000px Auto Seamless Chromium export was validated through both ZIP levels.');
+ // Compare the actual packaged PNGs using Chromium's same high-quality resize.
+ // With the opaque fixture and non-divisible repeat density, independent repeat
+ // rendering must not accidentally pass this pixel-for-pixel comparison.
+ const extract=spawnSync('python3',['-c',String.raw`
+import base64,io,json,sys,zipfile
+files={}
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for n in z.namelist():
+        if n.startswith('UPLOAD-TO-ETSY/') and n.endswith('.zip'):
+            with zipfile.ZipFile(io.BytesIO(z.read(n))) as b:
+                for f in b.namelist():
+                    for size in (5000,2500):
+                        if f.endswith(f'-{size}px-300dpi-repeat.png'):
+                            files[str(size)]=base64.b64encode(b.read(f)).decode()
+assert set(files)=={'5000','2500'}
+print(json.dumps(files))
+`,downloaded],{encoding:'utf8',maxBuffer:32*1024*1024,timeout:30000});
+ assert.equal(extract.status,0,extract.stderr);
+ const comparison=await page.evaluate(async files=>{
+  const decode=async s=>{const img=new Image();img.src='data:image/png;base64,'+s;await img.decode();return img;};
+  const [master,small]=await Promise.all([decode(files['5000']),decode(files['2500'])]);
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=2500;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(master,0,0,2500,2500);
+  const expected=ctx.getImageData(0,0,2500,2500).data;
+  ctx.clearRect(0,0,2500,2500);ctx.drawImage(small,0,0);
+  const actual=ctx.getImageData(0,0,2500,2500).data;
+  let differences=0,maxDelta=0;
+  for(let i=0;i<actual.length;i++){const d=Math.abs(actual[i]-expected[i]);if(d){differences++;maxDelta=Math.max(maxDelta,d);}}
+  canvas.width=canvas.height=0;
+  return {differences,maxDelta};
+ },JSON.parse(extract.stdout));
+ assert.equal(comparison.differences,0,'2500px must match a direct master resize: '+JSON.stringify(comparison));
+ console.log('PASS: packaged 2500px PNG is a pixel-exact browser downscale of packaged 5000px PNG.');
+
 
  // Finished-pattern mode must preserve the source bytes inside the buyer ZIP.
  // Auto-detect assertions above remain unchanged.
