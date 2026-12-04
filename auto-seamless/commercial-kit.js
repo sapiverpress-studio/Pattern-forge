@@ -131,21 +131,41 @@
   c.fillStyle='#556861';c.font='40px system-ui';c.fillText('Visualisation only - cushion is not supplied',145,2300);
   return canvas;
  }
- function previewContents(listing,accepted,partCount){
+ async function previewContents(listing,accepted,partCount,listingImages){
   const size=PREVIEW_SIZE,canvas=document.createElement('canvas');canvas.width=canvas.height=size;
   const c=canvas.getContext('2d');if(!c)throw Error('Contents image rendering unavailable');
   c.fillStyle='#f7f4ec';c.fillRect(0,0,size,size);
   c.fillStyle='#263c35';c.font='bold 92px system-ui';c.fillText('WHAT IS INCLUDED',125,215);
   c.fillStyle='#61746b';c.font='48px system-ui';c.fillText('One seamless design - digital download',125,298);
-  const side=Math.min(tileCanvas.width,tileCanvas.height),sx=Math.round((tileCanvas.width-side)/2),sy=Math.round((tileCanvas.height-side)/2);
-  c.drawImage(tileCanvas,sx,sy,side,side,130,400,980,980);
-  c.strokeStyle='#d8d2c6';c.lineWidth=10;c.strokeRect(130,400,980,980);
-  c.fillStyle='#263c35';c.font='bold 54px system-ui';c.fillText('MOTIF CLOSE-UP',130,1470);
+  // Reuse the actual exported listing images, never a new motif crop.
+  // Decode one JPEG at a time to avoid retaining multiple large canvases on mobile.
+  async function drawListing(data,x,y,side){
+   const image=await createImageBitmap(new Blob([data],{type:'image/jpeg'}));
+   try{
+    c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+    c.drawImage(image,x,y,side,side);
+    c.strokeStyle='#d8d2c6';c.lineWidth=8;c.strokeRect(x,y,side,side);
+   }finally{image.close();}
+  }
+  const repeat=listingImages.get('02-repeat.jpg')||listingImages.get('01-pattern.jpg');
+  if(!repeat)throw Error('Missing pattern listing preview');
+  await drawListing(repeat,130,400,900);
+  c.fillStyle='#263c35';c.font='bold 54px system-ui';
+  c.fillText(listingImages.has('02-repeat.jpg')?'REPEAT PREVIEW':'PATTERN PREVIEW',130,1375);
+  const context=listingImages.get('03-cushion-visualisation.jpg');
+  if(context){
+   await drawListing(context,130,1425,500);
+   c.fillStyle='#263c35';c.font='bold 48px system-ui';c.fillText('IN CONTEXT',660,1580,450);
+   c.fillStyle='#61746b';c.font='40px system-ui';
+   c.fillText('Illustrative mock-up',660,1650,450);
+   c.fillText('Cushion not included',660,1715,450);
+  }
   c.font='bold 65px system-ui';c.fillText('Your files',1200,490);
   const formats=[...includedArtworkLabels(accepted),'Commercial-use licence','Instructions + About'];
-  c.font='48px system-ui';
+  const rowHeight=Math.min(133,Math.floor(850/Math.max(1,formats.length-1)));
+  c.font=(formats.length>7?'42':'48')+'px system-ui';
   c.fillStyle='#263c35';
-  for(let i=0;i<formats.length;i++)c.fillText('- '+formats[i],1200,615+i*133,1090);
+  for(let i=0;i<formats.length;i++)c.fillText('- '+formats[i],1200,615+i*rowHeight,1090);
   c.fillStyle='#263c35';c.font='bold 57px system-ui';c.fillText(partCount+' Etsy download ZIP'+(partCount===1?'':'s'),1200,1570);
   c.fillStyle='#607168';c.font='45px system-ui';c.fillText(state.mode==='ready'?(accepted.some(f=>/-seamless-master\./i.test(f.name))?'Full-size original unchanged':'Full-size re-encoded image supplied'):'PNG assets include 300 DPI metadata',1200,1670,1080);
   c.fillStyle='#263c35';c.font='bold 63px system-ui';c.fillText(String(listing.product.name).slice(0,95),125,2020,2150);
@@ -535,19 +555,21 @@
     schema:'sapiver-buyer-parts',version:1,listingId:stem,backgroundColours:listing.product.backgroundColours,
     etsyMaxFiles:5,etsyMaxBytesPerFile:MAX,buyerFiles:buyerMap
    },null,2)+'\n')});
-   // Four independent 2400px Etsy photographs: cover, repeat evidence, honest context mock-up and contents/detail.
+   // Four 2400px listing images; the last reuses the encoded repeat and context previews.
+   const listingImages=new Map();
    for(const [imageName,makeImage] of [
     ['01-pattern.jpg',()=>preview(false)],
     ['02-repeat.jpg',()=>preview(true)],
     ['03-cushion-visualisation.jpg',()=>previewMockup()],
-    ['04-files-and-detail.jpg',()=>previewContents(listing,accepted,pieces.length)]
+    ['04-files-and-detail.jpg',()=>previewContents(listing,accepted,pieces.length,listingImages)]
    ]){
     status.textContent='Rendering listing image '+imageName+' at 2400 x 2400…';
     await new Promise(resolve=>requestAnimationFrame(resolve));
-    prev=makeImage();
+    prev=await makeImage();
     const data=await getBytes(await toBlob(prev,'image/jpeg',0.9));
     if(!data.length)throw Error('Listing image export is empty: '+imageName);
     seller.push({name:'LISTING-IMAGES/'+imageName,data});
+    if(imageName!=='04-files-and-detail.jpg')listingImages.set(imageName,data);
     prev.width=prev.height=0;prev=null;
    }
    seller.push({name:'LISTING-METADATA.json',data:encode(JSON.stringify(listing,null,2)+'\n')});

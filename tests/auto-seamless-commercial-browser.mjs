@@ -158,6 +158,35 @@ print(json.dumps(files))
  },JSON.parse(extract.stdout));
  assert.equal(comparison.differences,0,'2500px must match a direct master resize: '+JSON.stringify(comparison));
  console.log('PASS: packaged 2500px PNG is a pixel-exact browser downscale of packaged 5000px PNG.');
+ // Compare the actual fourth JPEG with the exported repeat and context JPEGs.
+ const previewExtract=spawnSync('python3',['-c',String.raw`
+import base64,json,sys,zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    names=['02-repeat.jpg','03-cushion-visualisation.jpg','04-files-and-detail.jpg']
+    print(json.dumps([base64.b64encode(z.read('LISTING-IMAGES/'+n)).decode() for n in names]))
+`,downloaded],{encoding:'utf8',maxBuffer:20*1024*1024,timeout:30000});
+ assert.equal(previewExtract.status,0,previewExtract.stderr);
+ const previewErrors=await page.evaluate(async files=>{
+  const images=await Promise.all(files.map(s=>createImageBitmap(new Blob([Uint8Array.from(atob(s),x=>x.charCodeAt(0))],{type:'image/jpeg'}))));
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=2400;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(images[2],0,0);
+  function compare(image,x,y,side){
+   const inset=16;
+   const actual=ctx.getImageData(x+inset,y+inset,side-2*inset,side-2*inset).data;
+   const expectedCanvas=document.createElement('canvas');expectedCanvas.width=expectedCanvas.height=side;
+   const e=expectedCanvas.getContext('2d',{willReadFrequently:true});
+   e.imageSmoothingEnabled=true;e.imageSmoothingQuality='high';e.drawImage(image,0,0,side,side);
+   const expected=e.getImageData(inset,inset,side-2*inset,side-2*inset).data;
+   let total=0,n=0;for(let i=0;i<actual.length;i++){if(i%4!==3){total+=Math.abs(actual[i]-expected[i]);n++;}}
+   return total/n;
+  }
+  try{return {repeat:compare(images[0],130,400,900),context:compare(images[1],130,1425,500)};}
+  finally{images.forEach(i=>i.close());canvas.width=canvas.height=0;}
+ },JSON.parse(previewExtract.stdout));
+ assert.ok(previewErrors.repeat<5&&previewErrors.context<5,'Contents JPEG must reuse exported repeat and context imagery: '+JSON.stringify(previewErrors));
+ console.log('PASS: included-files listing JPEG reuses actual repeat and cushion JPEGs within compression tolerance.',previewErrors);
+
 
 
  // Finished-pattern mode must preserve the source bytes inside the buyer ZIP.

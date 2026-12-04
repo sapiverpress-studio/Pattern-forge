@@ -12,7 +12,7 @@ function makeEtsyAltTexts(subject){
   altSentence("Full view of "+name+" shown as a digital pattern"),
   altSentence("Two by two repeat preview of "+name+" showing the repeated artwork across tile boundaries"),
   altSentence("Illustrative cushion mock-up displaying "+name+" print; cushion is not included with this digital download"),
-  altSentence("Digital download information panel with a detail of "+name+" and the included artwork files")
+  altSentence("Digital download information panel with "+name+" repeat preview, illustrative cushion mock-up and the included artwork files")
  ];
 }
 const copyActions=["name","main","tags","desc","all"];
